@@ -1,0 +1,1029 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Omni-Capture CV v9.9.9 - Master Gold</title>
+    <style>
+        :root { 
+            --bg: #050505; --panel: #121212; --accent: #0084ff; 
+            --success: #28a745; --danger: #dc3545; --text: #f0f0f0; 
+            --border: #2a2a2a; --card-bg: #1c1c1c;
+        }
+        
+        * { box-sizing: border-box; outline: none; }
+        body { 
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; 
+            background: var(--bg); color: var(--text); 
+            margin: 0; height: 100vh; display: flex; flex-direction: column; 
+            overflow: hidden; 
+        }
+
+        /* --- NAVIGATION SYSTEM --- */
+        .tab-bar { display: flex; background: #000; border-bottom: 1px solid var(--border); z-index: 1000; flex-shrink: 0; overflow-x: auto; }
+        .tab { 
+            padding: 16px 28px; cursor: pointer; border-bottom: 3px solid transparent; 
+            font-size: 11px; font-weight: 800; text-transform: uppercase; color: #666;
+            transition: all 0.2s ease; letter-spacing: 1px; white-space: nowrap;
+        }
+        .tab:hover { color: #fff; background: #0a0a0a; }
+        .tab.active { border-bottom-color: var(--accent); background: var(--panel); color: white; }
+        
+        .tab-content { display: none; flex: 1; overflow: hidden; animation: fadeIn 0.3s ease; }
+        .tab-content.active { display: flex; }
+
+        @media (max-width: 900px) {
+            .tab-content.active { flex-direction: column; overflow-y: auto; }
+            .sidebar { min-width: 100% !important; max-width: 100% !important; height: auto !important; flex: none !important; }
+            .stage-container { height: 40vh; flex: none !important; width: 100%; border-right: none; border-bottom: 1px solid var(--border); }
+        }
+
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+        /* --- STAGE & VIEWPORT --- */
+        .stage-container { 
+            flex: 2; position: relative; background: #000; 
+            display: flex; align-items: center; justify-content: center;
+            overflow: hidden; border-right: 1px solid var(--border);
+            transition: outline 0.1s ease;
+        }
+        
+        .motion-alert { outline: 6px solid var(--danger) !important; outline-offset: -6px; box-shadow: inset 0 0 60px rgba(220, 53, 69, 0.6); }
+
+        video { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+        canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 5; touch-action: none; }
+        
+        /* --- SIDEBAR ARCHITECTURE --- */
+        .sidebar { 
+            flex: 1; background: var(--panel); 
+            display: flex; flex-direction: column; min-width: 400px; max-width: 480px;
+        }
+        .sidebar-header { padding: 20px; background: #0a0a0a; border-bottom: 1px solid var(--border); }
+        .list-area { flex: 1; overflow-y: auto; padding: 15px; scrollbar-width: thin; scrollbar-color: var(--accent) #000; }
+
+        /* --- REGION COMPONENT --- */
+        .card { 
+            background: var(--card-bg); padding: 14px; border-radius: 8px; 
+            margin-bottom: 12px; border: 1px solid var(--border);
+            transition: 0.2s cubic-bezier(0.4, 0, 0.2, 1); cursor: pointer;
+        }
+        .card.selected { border-left: 6px solid var(--accent); background: #222; box-shadow: 0 4px 20px rgba(0,0,0,0.6); }
+        .card.disabled { opacity: 0.5; border-left: 6px solid #444; }
+        
+        .card-row { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
+        .color-swatch { 
+            width: 32px; height: 32px; border-radius: 6px; border: 2px solid #333; 
+            flex-shrink: 0; cursor: pointer; transition: transform 0.1s;
+        }
+
+        /* --- UI ELEMENTS --- */
+        .stats-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-bottom: 15px; }
+        .stat-box { background: #000; padding: 14px; border-radius: 6px; border: 1px solid var(--border); text-align: center; }
+        .stat-label { font-size: 9px; color: #555; text-transform: uppercase; font-weight: 900; letter-spacing: 0.5px; }
+        .stat-val { font-size: 20px; font-weight: 800; color: var(--accent); display: block; font-family: 'Consolas', monospace; }
+        
+        .btn { 
+            padding: 12px; border: none; border-radius: 5px; cursor: pointer; 
+            font-weight: 800; color: white; font-size: 10px; text-transform: uppercase;
+            transition: 0.2s; letter-spacing: 0.5px;
+        }
+        .btn-primary { background: var(--accent); }
+        .btn-success { background: var(--success); }
+        .btn-danger { background: var(--danger); }
+        
+        input[type="text"], input[type="number"], select { 
+            background: #000; border: 1px solid var(--border); color: white; 
+            padding: 10px; border-radius: 5px; font-size: 12px; width: 100%;
+        }
+
+        input[type="checkbox"] {
+            appearance: none; width: 18px; height: 18px; background: #000; border: 2px solid #555;
+            border-radius: 4px; cursor: pointer; position: relative; flex-shrink: 0;
+        }
+        input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); }
+        input[type="checkbox"]:checked::after {
+            content: '✔'; position: absolute; color: white; font-size: 12px;
+            top: 50%; left: 50%; transform: translate(-50%, -50%);
+        }
+
+        .checkbox-row {
+            display: flex; align-items: center; gap: 10px; margin-top: 10px; cursor: pointer;
+        }
+
+        #master-gallery { 
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); 
+            gap: 15px; padding: 25px; overflow-y: auto; 
+        }
+        .gallery-item { 
+            position: relative; background: #0a0a0a; padding: 8px; border-radius: 8px; 
+            border: 2px solid transparent; cursor: pointer; transition: 0.2s;
+        }
+        .gallery-item.selected { border-color: var(--accent); background: #001a33; }
+        .gallery-item img { width: 100%; border-radius: 4px; display: block; }
+
+        /* --- FULL-SIZE IMAGE MODAL --- */
+        #lightbox-modal {
+            display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.92);
+            z-index: 3000; align-items: center; justify-content: center; flex-direction: column;
+            padding: 24px;
+        }
+        #lightbox-modal.open { display: flex; }
+        #lightbox-img {
+            max-width: 92vw; max-height: 82vh; object-fit: contain;
+            border: 1px solid var(--border); border-radius: 6px; background: #000;
+        }
+        #lightbox-caption {
+            margin-top: 12px; font-family: 'Consolas', monospace; font-size: 12px;
+            color: var(--text); text-align: center;
+        }
+        #lightbox-close {
+            position: fixed; top: 18px; right: 24px; padding: 10px 16px;
+        }
+
+        #status-bar { 
+            background: #000; padding: 10px 25px; font-size: 11px; 
+            color: #f1c40f; border-top: 1px solid var(--border); 
+            display: flex; justify-content: space-between; font-family: 'Consolas', monospace;
+        }
+    </style>
+</head>
+<body>
+
+<div class="tab-bar">
+    <div class="tab active" data-tab="capture-tab">Capture</div>
+    <div class="tab" data-tab="regions-tab">Regions</div>
+    <div class="tab" data-tab="config-tab">Config</div>
+    <div class="tab" data-tab="captures-tab">Captures</div>
+</div>
+
+<div id="video-root" style="display:none"><video id="v" autoplay playsinline muted></video></div>
+
+<div id="capture-tab" class="tab-content active">
+    <div class="stage-container" id="cap-stage"><canvas id="cap-canvas"></canvas></div>
+    <div class="sidebar">
+        <div class="sidebar-header">
+            <div class="stats-grid">
+                <div class="stat-box"><span id="stat-total" class="stat-val">0</span><span class="stat-label">Buffer</span></div>
+                <div class="stat-box"><span id="stat-m" class="stat-val">OFF</span><span class="stat-label">Engine</span></div>
+                <div class="stat-box"><span id="stat-time" class="stat-val">--:--</span><span class="stat-label">Last Cap</span></div>
+            </div>
+            <div id="capture-controls-dynamic"></div>
+        </div>
+        <div class="list-area" id="recent-list"></div>
+    </div>
+</div>
+
+<div id="regions-tab" class="tab-content">
+    <div class="stage-container" id="reg-stage"><canvas id="reg-canvas"></canvas></div>
+    <div class="sidebar">
+        <div class="sidebar-header">
+            <p style="font-size:10px; color:#555; margin-bottom:15px; font-weight:700;">INTERACTION: CLICK TO SELECT | DRAG CORNERS TO RESIZE | DRAG BODY TO MOVE</p>
+            <button class="btn btn-danger" onclick="clearRegions()" style="width:100%">Purge Region Database</button>
+        </div>
+        <div class="list-area" id="region-controls"></div>
+    </div>
+</div>
+
+<div id="config-tab" class="tab-content">
+    <div class="stage-container" id="cfg-stage"><canvas id="cfg-canvas"></canvas></div>
+    <div class="sidebar">
+        <div style="padding:25px; display:grid; grid-template-columns: 1fr; gap:20px;">
+            <div class="card" style="margin:0; border-left: 4px solid var(--accent);">
+                <label class="stat-label" style="color:var(--accent)">Global Motion Sensitivity Calibration</label>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-top:10px;">
+                    <div>
+                        <label class="stat-label">Main Action</label>
+                        <select id="global-action" onchange="saveGlobalState();">
+                            <option value="saveImg">Capture Only</option>
+                            <option value="playSound">Sound Only</option>
+                            <option value="both">Capture + Sound</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="stat-label">Main Sound</label>
+                        <select id="global-sound" onchange="toggleGlobalSpeakBox(); saveGlobalState();"></select>
+                    </div>
+                </div>
+                <div id="global-speak-container" style="display:none; margin-top:10px;">
+                    <label class="stat-label">Speak Text</label>
+                    <input type="text" id="global-speak-text" placeholder="Enter greeting..." oninput="saveGlobalState();">
+                </div>
+                <label class="stat-label" style="display:block; margin-top:10px;">Global Threshold</label>
+                <input type="range" id="global-sensitivity" value="70" min="1" max="100" onchange="saveGlobalState();" style="width:100%; accent-color:var(--accent);">
+                <label class="checkbox-row" for="save-motion-image">
+                    <input type="checkbox" id="save-motion-image" onchange="saveGlobalState();">
+                    <span class="stat-label" style="color:var(--text); cursor:pointer;">Save Motion Image</span>
+                </label>
+            </div>
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:20px;">
+                <div class="form-group"><label class="stat-label">Input Source</label><button class="btn btn-primary" id="btn-unlock" style="width:100%; margin-top:8px;">Unlock Hardware</button><select id="cam-select" style="margin-top:8px;"></select></div>
+                <div class="form-group"><label class="stat-label">Capture Mode</label><select id="trigger-mode" onchange="syncCaptureUI(); saveGlobalState();"><option value="manual">Manual Trigger</option><option value="auto">Auto-Interval</option><option value="motion">Motion Detect</option></select></div>
+                <div class="form-group"><label class="stat-label">Frequency (ms)</label><input type="number" id="capture-interval" value="3000" onchange="saveGlobalState();"></div>
+                <div class="form-group"><label class="stat-label">Save Mapping</label><select id="cap-area-type" onchange="saveGlobalState();"><option value="full">Viewport Only</option><option value="regions">Regions Only</option><option value="both">Synchronized Both</option></select></div>
+                <div class="form-group"><label class="stat-label">Encoder Res</label><select id="res-profile" onchange="saveGlobalState(); initCamera();"><option value='{"w":1280,"h":720}'>720p 16:9</option><option value='{"w":1920,"h":1080}'>1080p 16:9</option></select></div>
+                <div class="form-group"><label class="stat-label">Save Res</label><select id="save-res" onchange="saveGlobalState();"><option value="1">Same as Encoder (1/1)</option><option value="0.5">1/2 Size</option><option value="0.3333333333333333">1/3 Size</option><option value="0.25">1/4 Size</option></select></div>
+                <div class="form-group"><label class="stat-label">Output MIME</label><select id="out-format" onchange="saveGlobalState();"><option value="image/jpeg">image/jpeg</option><option value="image/webp">image/webp</option></select></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="captures-tab" class="tab-content" style="flex-direction:column; background:#000;">
+    <div style="padding:20px; background:#0a0a0a; border-bottom:1px solid var(--border); display:flex; gap:15px; align-items:center;">
+        <button class="btn btn-primary" id="btn-zip-all">Export Buffer (.zip)</button>
+        <button class="btn btn-success" id="btn-save-sel" disabled>Save Selected (0)</button>
+        <button class="btn btn-danger" id="btn-delete-sel" disabled>Delete Selected (0)</button>
+        <button class="btn btn-danger" onclick="clearAllCaptures()" style="opacity:0.6">Purge All</button>
+        <span id="storage-readout" style="font-size: 11px; color: #888; margin-left: auto; font-weight:800; font-family: 'Consolas', monospace;">0.0MB used, 0 images captured</span>
+        <span id="gallery-count" style="font-size: 11px; color: #444; margin-left: 15px; font-weight:800;">0 ITEMS LOADED</span>
+    </div>
+    <div id="master-gallery"></div>
+</div>
+
+<div id="lightbox-modal" onclick="if (event.target === this) closeLightbox();">
+    <button id="lightbox-close" class="btn btn-danger" onclick="closeLightbox();">Close ✕</button>
+    <img id="lightbox-img" alt="Full size capture">
+    <div id="lightbox-caption"></div>
+</div>
+
+<div id="status-bar">
+    <span id="log-status">SYSTEM INITIALIZED - WAITING FOR PERMISSIONS</span>
+    <span id="log-ver">OMNI-CAPTURE CV v9.9.9 - MASTER GOLD</span>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+    /* ========================================================================
+       OMNI-CAPTURE CV v9.9.9 - MASTER GOLD HYBRID
+       ======================================================================== */
+
+    const SOUNDS = {
+        "Digital Blip": "https://actions.google.com/sounds/v1/alarms/beep_short.ogg",
+        "Alarm Siren": "https://actions.google.com/sounds/v1/emergency/emergency_siren_short.ogg",
+        "Door Chime": "https://actions.google.com/sounds/v1/doors/door_bell.ogg",
+        "Security Alert": "https://actions.google.com/sounds/v1/human_voices/access_denied.ogg",
+        "Speak (TTS)": "TTS_MODE"
+    };
+
+    const state = {
+        stream: null, buffer: [], regions: [],
+        selectedRegion: null, selectedImgs: new Set(),
+        activeTab: 'capture-tab', isCapturing: false,
+        isDragging: false, dragMode: null, 
+        activeHandle: null, dragOffset: {x:0, y:0},
+        tempRegion: null, startPt: null,
+        prevFrame: null, lastTrigger: 0, visionInterval: null,
+        globalMotionActive: false,
+        lastMotionRects: [], // normalized {x, y, w, h} in [0..1] across frame
+        storageQuotaBytes: null,
+        lastSoundTime: 0, audioCache: {}, audioUnlocked: false
+    };
+
+    const video = document.getElementById('v');
+    const rCan = document.getElementById('reg-canvas');
+    const cCan = document.getElementById('cap-canvas');
+    const cfgCan = document.getElementById('cfg-canvas');
+
+    function log(msg) {
+        document.getElementById('log-status').innerText = `[${new Date().toLocaleTimeString()}] ${msg.toUpperCase()}`;
+    }
+
+    function getFormattedTimestamp() {
+        const d = new Date();
+        const pad = (n) => n.toString().padStart(2, '0');
+        return `${d.getFullYear()}_${pad(d.getMonth()+1)}_${pad(d.getDate())}_${pad(d.getHours())}_${pad(d.getMinutes())}_${pad(d.getSeconds())}`;
+    }
+
+    // --- FULL-SIZE VIEWER MODAL ---
+    function openLightbox(url, name) {
+        const modal = document.getElementById('lightbox-modal');
+        document.getElementById('lightbox-img').src = url;
+        document.getElementById('lightbox-caption').innerText = name;
+        modal.classList.add('open');
+    }
+
+    function closeLightbox() {
+        document.getElementById('lightbox-modal').classList.remove('open');
+    }
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeLightbox();
+    });
+
+    // --- AUDIO SYSTEM (ENHANCED PERMISSIONS) ---
+    function unlockAudioContext() {
+        Object.entries(SOUNDS).forEach(([name, url]) => {
+            if (url !== "TTS_MODE") {
+                const a = new Audio();
+                a.crossOrigin = "anonymous";
+                a.src = url;
+                a.load();
+                state.audioCache[name] = a;
+            }
+        });
+        // Mandatory user-gesture to unlock TTS
+        const silent = new SpeechSynthesisUtterance("");
+        silent.volume = 0;
+        window.speechSynthesis.speak(silent);
+        state.audioUnlocked = true;
+        log("Audio Context Unlocked");
+    }
+
+    function playAudio(soundName, ttsText = "") {
+        if (!state.audioUnlocked || Date.now() - state.lastSoundTime < 2500) return;
+
+        if (soundName === "Speak (TTS)") {
+            const utterance = new SpeechSynthesisUtterance(ttsText || "Motion detected");
+            window.speechSynthesis.speak(utterance);
+            state.lastSoundTime = Date.now();
+            return;
+        }
+
+        const sound = state.audioCache[soundName];
+        if (sound) {
+            sound.currentTime = 0;
+            sound.play().then(() => {
+                state.lastSoundTime = Date.now();
+            }).catch(e => log("Audio Playback Error"));
+        }
+    }
+
+    // --- PERSISTENCE ---
+    function saveGlobalState() {
+        const payload = {
+            trigger: document.getElementById('trigger-mode').value,
+            area: document.getElementById('cap-area-type').value,
+            interval: document.getElementById('capture-interval').value,
+            res: document.getElementById('res-profile').value,
+            saveRes: document.getElementById('save-res').value,
+            format: document.getElementById('out-format').value,
+            globalSense: document.getElementById('global-sensitivity').value,
+            globalAction: document.getElementById('global-action').value,
+            globalSound: document.getElementById('global-sound').value,
+            globalSpeak: document.getElementById('global-speak-text').value,
+            saveMotionImage: document.getElementById('save-motion-image').checked,
+            regions: state.regions.map(r => ({...r, activeMotion: false}))
+        };
+        localStorage.setItem('omni_v9_master_db', JSON.stringify(payload));
+    }
+
+    function loadGlobalState() {
+        const gSound = document.getElementById('global-sound');
+        gSound.innerHTML = Object.keys(SOUNDS).map(s => `<option value="${s}">${s}</option>`).join('');
+
+        const raw = localStorage.getItem('omni_v9_master_db');
+        if(!raw) return;
+        try {
+            const data = JSON.parse(raw);
+            document.getElementById('trigger-mode').value = data.trigger;
+            document.getElementById('cap-area-type').value = data.area;
+            document.getElementById('capture-interval').value = data.interval;
+            document.getElementById('res-profile').value = data.res;
+            if (data.saveRes !== undefined) document.getElementById('save-res').value = String(data.saveRes);
+            document.getElementById('out-format').value = data.format;
+            document.getElementById('global-sensitivity').value = data.globalSense || 70;
+            document.getElementById('global-action').value = data.globalAction || 'saveImg';
+            document.getElementById('global-sound').value = data.globalSound || Object.keys(SOUNDS)[0];
+            document.getElementById('global-speak-text').value = data.globalSpeak || "";
+            document.getElementById('save-motion-image').checked = Boolean(data.saveMotionImage);
+            state.regions = data.regions || [];
+            toggleGlobalSpeakBox();
+            syncRegionList();
+        } catch(e) {}
+    }
+
+    function toggleGlobalSpeakBox() {
+        const isTTS = document.getElementById('global-sound').value === "Speak (TTS)";
+        document.getElementById('global-speak-container').style.display = isTTS ? 'block' : 'none';
+    }
+
+    // --- NAVIGATION ---
+    document.querySelectorAll('.tab').forEach(t => {
+        t.onclick = () => {
+            document.querySelectorAll('.tab, .tab-content').forEach(el => el.classList.remove('active'));
+            t.classList.add('active');
+            const id = t.getAttribute('data-tab');
+            document.getElementById(id).classList.add('active');
+            state.activeTab = id;
+            
+            const stage = document.getElementById(id).querySelector('.stage-container');
+            if(stage && id !== 'captures-tab') {
+                stage.prepend(video);
+                setTimeout(resize, 20);
+            }
+        };
+    });
+
+    // --- INTERACTION ENGINE ---
+    function getCanvasCoordinates(e, canvas) {
+        const rect = canvas.getBoundingClientRect();
+        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        return { 
+            x: (clientX - rect.left) * (canvas.width / rect.width), 
+            y: (clientY - rect.top) * (canvas.height / rect.height) 
+        };
+    }
+
+    function startInteraction(e) {
+        if (state.activeTab !== 'regions-tab') return;
+        if (['INPUT', 'SELECT', 'BUTTON'].includes(e.target.tagName) || e.target.closest('.card')) return;
+
+        const pos = getCanvasCoordinates(e, rCan);
+        state.activeHandle = null;
+
+        if (state.selectedRegion) {
+            const r = state.selectedRegion;
+            const hRange = 25;
+            const handles = [
+                {id: 'tl', x: r.x, y: r.y}, {id: 'tr', x: r.x+r.w, y: r.y},
+                {id: 'bl', x: r.x, y: r.y+r.h}, {id: 'br', x: r.x+r.w, y: r.y+r.h}
+            ];
+            state.activeHandle = handles.find(h => Math.hypot(h.x - pos.x, h.y - pos.y) < hRange);
+        }
+
+        if (state.activeHandle) {
+            state.dragMode = 'resize';
+        } else {
+            const hit = state.regions.find(r => pos.x > r.x && pos.x < r.x+r.w && pos.y > r.y && pos.y < r.y+r.h);
+            if (hit) {
+                state.selectedRegion = hit;
+                state.dragMode = 'move';
+                state.dragOffset = { x: pos.x - hit.x, y: pos.y - hit.y };
+            } else {
+                state.dragMode = 'create';
+                state.startPt = pos;
+                state.tempRegion = { x: pos.x, y: pos.y, w: 0, h: 0 };
+                state.selectedRegion = null;
+            }
+        }
+        state.isDragging = true;
+        syncRegionList();
+    }
+
+    function moveInteraction(e) {
+        if (!state.isDragging) return;
+        const pos = getCanvasCoordinates(e, rCan);
+
+        if (state.dragMode === 'create') {
+            state.tempRegion.w = pos.x - state.startPt.x;
+            state.tempRegion.h = pos.y - state.startPt.y;
+        } else if (state.dragMode === 'move' && state.selectedRegion) {
+            state.selectedRegion.x = pos.x - state.dragOffset.x;
+            state.selectedRegion.y = pos.y - state.dragOffset.y;
+        } else if (state.dragMode === 'resize' && state.selectedRegion) {
+            const r = state.selectedRegion;
+            const h = state.activeHandle.id;
+            if (h === 'br') { r.w = pos.x - r.x; r.h = pos.y - r.y; }
+            if (h === 'tl') { r.w += r.x - pos.x; r.h += r.y - pos.y; r.x = pos.x; r.y = pos.y; }
+            if (h === 'tr') { r.w = pos.x - r.x; r.h += r.y - pos.y; r.y = pos.y; }
+            if (h === 'bl') { r.w += r.x - pos.x; r.x = pos.x; r.h = pos.y - r.y; }
+        }
+    }
+
+    function endInteraction() {
+        if (!state.isDragging) return;
+        if (state.dragMode === 'create' && state.tempRegion) {
+            let {x, y, w, h} = state.tempRegion;
+            if (w < 0) { x += w; w = Math.abs(w); }
+            if (h < 0) { y += h; h = Math.abs(h); }
+            if (w > 15 && h > 15) {
+                const nr = { 
+                    x, y, w, h, name: "REG_"+(state.regions.length+1), color: '#0084ff', 
+                    sensitivity: 65, activeMotion: false, enabled: true, action: 'saveImg', sound: Object.keys(SOUNDS)[0],
+                    speakText: "Motion"
+                };
+                state.regions.push(nr);
+                state.selectedRegion = nr;
+                saveGlobalState();
+            }
+        } else {
+            saveGlobalState();
+        }
+        state.isDragging = false;
+        state.dragMode = null;
+        state.tempRegion = null;
+        syncRegionList();
+    }
+
+    rCan.addEventListener('mousedown', startInteraction);
+    rCan.addEventListener('touchstart', startInteraction);
+    window.addEventListener('mousemove', moveInteraction);
+    window.addEventListener('touchmove', moveInteraction);
+    window.addEventListener('mouseup', endInteraction);
+    window.addEventListener('touchend', endInteraction);
+
+    function syncRegionList() {
+        const list = document.getElementById('region-controls');
+        list.innerHTML = state.regions.map((r, i) => `
+            <div class="card ${state.selectedRegion === r ? 'selected' : ''} ${!r.enabled ? 'disabled' : ''}" 
+                 onclick="if(!['INPUT','SELECT','BUTTON'].includes(event.target.tagName)) { state.selectedRegion=state.regions[${i}]; syncRegionList(); }">
+                <div class="card-row">
+                    <input type="checkbox" ${r.enabled ? 'checked' : ''} onchange="state.regions[${i}].enabled=this.checked; syncRegionList(); saveGlobalState();">
+                    <div class="color-swatch" style="background:${r.color}" onclick="this.nextElementSibling.click();"></div>
+                    <input type="color" value="${r.color}" style="display:none" oninput="state.regions[${i}].color=this.value; saveGlobalState();" onchange="syncRegionList();">
+                    <input type="text" value="${r.name}" oninput="state.regions[${i}].name=this.value; saveGlobalState();" style="flex:1; font-family:monospace; font-weight:bold;">
+                    <button class="btn btn-danger" style="padding:6px 12px;" onclick="state.regions.splice(${i},1); syncRegionList(); saveGlobalState();">DEL</button>
+                </div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:10px;">
+                    <div><label class="stat-label">Action</label><select onchange="state.regions[${i}].action=this.value; saveGlobalState();"><option value="saveImg" ${r.action==='saveImg'?'selected':''}>Capture</option><option value="playSound" ${r.action==='playSound'?'selected':''}>Sound</option><option value="both" ${r.action==='both'?'selected':''}>Both</option></select></div>
+                    <div><label class="stat-label">Sound</label><select onchange="state.regions[${i}].sound=this.value; syncRegionList(); saveGlobalState();">${Object.keys(SOUNDS).map(s => `<option value="${s}" ${r.sound===s?'selected':''}>${s}</option>`).join('')}</select></div>
+                </div>
+                ${r.sound === 'Speak (TTS)' ? `<div style="margin-bottom:10px;"><label class="stat-label">Speak Synthesis</label><input type="text" value="${r.speakText}" oninput="state.regions[${i}].speakText=this.value; saveGlobalState();"></div>` : ''}
+                <div style="display:flex; align-items:center; gap:12px; font-size:9px; color:#444;"><span>SENS: ${r.sensitivity}</span><input type="range" value="${r.sensitivity}" min="1" max="100" oninput="state.regions[${i}].sensitivity=this.value; syncRegionList();" onchange="saveGlobalState();" style="flex:1; accent-color:var(--accent);"></div>
+            </div>
+        `).join('');
+    }
+
+    // --- CV & VISION ---
+    function computeMotionBounds(currentData, prevData, x0, y0, x1, y1, pixelThreshold) {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        let hits = 0;
+        const startX = Math.max(0, Math.floor(x0));
+        const startY = Math.max(0, Math.floor(y0));
+        const endX = Math.min(160, Math.ceil(x1));
+        const endY = Math.min(120, Math.ceil(y1));
+
+        for (let y = startY; y < endY; y++) {
+            for (let x = startX; x < endX; x++) {
+                const i = (y * 160 + x) * 4;
+                const d = (Math.abs(currentData[i] - prevData[i]) +
+                           Math.abs(currentData[i+1] - prevData[i+1]) +
+                           Math.abs(currentData[i+2] - prevData[i+2])) / 3;
+                if (d > pixelThreshold) {
+                    if (x < minX) minX = x;
+                    if (y < minY) minY = y;
+                    if (x > maxX) maxX = x;
+                    if (y > maxY) maxY = y;
+                    hits++;
+                }
+            }
+        }
+        if (hits < 4 || minX > maxX || minY > maxY) return null;
+        return {
+            x: minX / 160,
+            y: minY / 120,
+            w: (maxX - minX + 1) / 160,
+            h: (maxY - minY + 1) / 120
+        };
+    }
+
+    function processVision() {
+        if (!state.stream) return;
+        const mode = document.getElementById('trigger-mode').value;
+        const globalSense = parseInt(document.getElementById('global-sensitivity').value);
+
+        const cvCanvas = document.createElement('canvas'); 
+        cvCanvas.width = 160; cvCanvas.height = 120;
+        const ctx = cvCanvas.getContext('2d'); 
+        ctx.drawImage(video, 0, 0, 160, 120);
+        const currentData = ctx.getImageData(0,0,160,120).data;
+
+        if(state.prevFrame) {
+            const motionBoxes = [];
+
+            // Region Motion Logic
+            state.regions.forEach(r => {
+                if (!r.enabled) { r.activeMotion = false; r.motionBox = null; return; }
+                const rx=(r.x/rCan.width)*160, ry=(r.y/rCan.height)*120, rw=(r.w/rCan.width)*160, rh=(r.h/rCan.height)*120;
+                let diff = 0, px = 0;
+                for(let y=Math.max(0, Math.floor(ry)); y<Math.min(120, ry+rh); y++) {
+                    for(let x=Math.max(0, Math.floor(rx)); x<Math.min(160, rx+rw); x++) {
+                        const i = (y*160+x)*4;
+                        diff += Math.abs(currentData[i] - state.prevFrame[i]); px++;
+                    }
+                }
+                r.activeMotion = px > 0 && (diff/px) > (101 - r.sensitivity);
+                if (r.activeMotion) {
+                    const box = computeMotionBounds(currentData, state.prevFrame, rx, ry, rx + rw, ry + rh, Math.max(12, 101 - r.sensitivity));
+                    r.motionBox = box || {
+                        x: Math.max(0, r.x / rCan.width),
+                        y: Math.max(0, r.y / rCan.height),
+                        w: Math.min(1, r.w / rCan.width),
+                        h: Math.min(1, r.h / rCan.height)
+                    };
+                    motionBoxes.push(r.motionBox);
+                } else {
+                    r.motionBox = null;
+                }
+                
+                // AUDIO TRIGGER: Active if in region tab or capture loop
+                if (r.activeMotion && (state.activeTab === 'regions-tab' || (state.isCapturing && mode === 'motion'))) {
+                    if (r.action === 'playSound' || r.action === 'both') playAudio(r.sound, r.speakText);
+                }
+            });
+
+            // Global Motion Logic
+            let gDiff = 0;
+            for(let i=0; i<currentData.length; i+=4) gDiff += Math.abs(currentData[i] - state.prevFrame[i]);
+            state.globalMotionActive = (gDiff / (160*120)) > (101 - globalSense);
+
+            if (state.globalMotionActive) {
+                const gBox = computeMotionBounds(currentData, state.prevFrame, 0, 0, 160, 120, Math.max(12, 101 - globalSense));
+                if (gBox) motionBoxes.push(gBox);
+            }
+
+            if (motionBoxes.length > 0) {
+                state.lastMotionRects = motionBoxes;
+            } else if (!state.globalMotionActive) {
+                state.lastMotionRects = [];
+            }
+
+            if (state.globalMotionActive && (state.activeTab === 'config-tab' || (state.isCapturing && mode === 'motion'))) {
+                const gAct = document.getElementById('global-action').value;
+                const gSnd = document.getElementById('global-sound').value;
+                const gTxt = document.getElementById('global-speak-text').value;
+                if (gAct === 'playSound' || gAct === 'both') playAudio(gSnd, gTxt);
+            }
+
+            if(state.isCapturing && mode === 'motion') {
+                const interval = parseInt(document.getElementById('capture-interval').value);
+                if (Date.now() - state.lastTrigger > interval) {
+                    const gAct = document.getElementById('global-action').value;
+                    let shouldCapture = (state.globalMotionActive && (gAct === 'saveImg' || gAct === 'both'));
+                    if (!shouldCapture) shouldCapture = state.regions.some(r => r.enabled && r.activeMotion && (r.action === 'saveImg' || r.action === 'both'));
+                    if (shouldCapture) { doCapture(); state.lastTrigger = Date.now(); }
+                }
+            }
+        }
+        state.prevFrame = currentData;
+    }
+
+    function getSaveScale() {
+        const el = document.getElementById('save-res');
+        const val = el ? parseFloat(el.value) : 1;
+        return Number.isFinite(val) && val > 0 ? val : 1;
+    }
+
+    function scaleCanvasToSaveRes(srcCanvas) {
+        const scale = getSaveScale();
+        if (Math.abs(scale - 1) < 1e-6) return srcCanvas;
+        const out = document.createElement('canvas');
+        out.width = Math.max(1, Math.round(srcCanvas.width * scale));
+        out.height = Math.max(1, Math.round(srcCanvas.height * scale));
+        out.getContext('2d').drawImage(srcCanvas, 0, 0, out.width, out.height);
+        return out;
+    }
+
+    // --- MOTION EXTRA IMAGES HELPERS ---
+    function getUnionRect(rects, fallbackW, fallbackH) {
+        if (!rects || rects.length === 0) {
+            return { x: 0, y: 0, w: fallbackW, h: fallbackH };
+        }
+        let minX = 1, minY = 1, maxX = 0, maxY = 0;
+        for (const b of rects) {
+            minX = Math.min(minX, b.x);
+            minY = Math.min(minY, b.y);
+            maxX = Math.max(maxX, b.x + b.w);
+            maxY = Math.max(maxY, b.y + b.h);
+        }
+        const x = Math.max(0, Math.floor(minX * fallbackW));
+        const y = Math.max(0, Math.floor(minY * fallbackH));
+        const w = Math.max(1, Math.min(fallbackW - x, Math.ceil((maxX - minX) * fallbackW)));
+        const h = Math.max(1, Math.min(fallbackH - y, Math.ceil((maxY - minY) * fallbackH)));
+        return { x, y, w, h };
+    }
+
+    function saveMotionExtras(sourceCanvas, baseName, labelPrefix, rects, format) {
+        const rectCanvas = document.createElement('canvas');
+        rectCanvas.width = sourceCanvas.width;
+        rectCanvas.height = sourceCanvas.height;
+        const rCtx = rectCanvas.getContext('2d');
+        rCtx.drawImage(sourceCanvas, 0, 0);
+
+        rCtx.strokeStyle = '#ff0000';
+        rCtx.lineWidth = Math.max(3, Math.round(Math.min(sourceCanvas.width, sourceCanvas.height) * 0.005));
+
+        const activeRects = (rects && rects.length > 0)
+            ? rects
+            : [{ x: 0, y: 0, w: 1, h: 1 }];
+
+        activeRects.forEach(b => {
+            const rx = b.x * sourceCanvas.width;
+            const ry = b.y * sourceCanvas.height;
+            const rw = b.w * sourceCanvas.width;
+            const rh = b.h * sourceCanvas.height;
+            rCtx.strokeRect(rx, ry, rw, rh);
+        });
+
+        scaleCanvasToSaveRes(rectCanvas).toBlob(b => storeCapture(b, `${baseName}_motionRect`, `${labelPrefix}_RECT`), format);
+
+        const union = getUnionRect(activeRects, sourceCanvas.width, sourceCanvas.height);
+        const areaCanvas = document.createElement('canvas');
+        areaCanvas.width = union.w;
+        areaCanvas.height = union.h;
+        areaCanvas.getContext('2d').drawImage(
+            sourceCanvas,
+            union.x, union.y, union.w, union.h,
+            0, 0, union.w, union.h
+        );
+        scaleCanvasToSaveRes(areaCanvas).toBlob(b => storeCapture(b, `${baseName}_motionArea`, `${labelPrefix}_AREA`), format);
+    }
+
+    // --- PIPELINE ---
+    function syncCaptureUI() {
+        const mode = document.getElementById('trigger-mode').value;
+        const ctrl = document.getElementById('capture-controls-dynamic');
+        if(mode === 'manual') {
+            ctrl.innerHTML = `<button class="btn btn-success" onclick="doCapture()" style="width:100%">📸 TRIGGER CAPTURE</button>`;
+            state.isCapturing = false;
+        } else {
+            ctrl.innerHTML = `<button class="btn ${state.isCapturing?'btn-danger':'btn-primary'}" onclick="toggleCaptureLoop()" style="width:100%">${state.isCapturing?'STOP':'START'} PIPELINE</button>`;
+        }
+        document.getElementById('stat-m').innerText = state.isCapturing ? "ACTIVE" : "OFF";
+    }
+
+    function toggleCaptureLoop() { 
+        state.isCapturing = !state.isCapturing; 
+        if(state.isCapturing) loop();
+        syncCaptureUI(); 
+    }
+
+    async function loop() {
+        if(!state.isCapturing) return;
+        const mode = document.getElementById('trigger-mode').value;
+        const interval = parseInt(document.getElementById('capture-interval').value);
+        if(mode === 'auto' && Date.now() - state.lastTrigger > interval) { 
+            doCapture(); state.lastTrigger = Date.now(); 
+        }
+        setTimeout(loop, 100);
+    }
+
+    async function doCapture() {
+        if(!state.stream) return;
+        const dateString = getFormattedTimestamp();
+        const areaMapping = document.getElementById('cap-area-type').value;
+        const format = document.getElementById('out-format').value;
+        const mode = document.getElementById('trigger-mode').value;
+        const saveMotionExtra = document.getElementById('save-motion-image').checked && mode === 'motion';
+
+        const sensor = document.createElement('canvas');
+        sensor.width = video.videoWidth; sensor.height = video.videoHeight;
+        sensor.getContext('2d').drawImage(video, 0, 0);
+
+        if(areaMapping === 'full' || areaMapping === 'both') {
+            const fullName = `FULL_${dateString}`;
+            scaleCanvasToSaveRes(sensor).toBlob(b => storeCapture(b, fullName, "PRIMARY"), format);
+            if (saveMotionExtra) {
+                saveMotionExtras(sensor, fullName, "PRIMARY", state.lastMotionRects, format);
+            }
+        }
+        
+        if(areaMapping === 'regions' || areaMapping === 'both') {
+            state.regions.forEach(r => {
+                if (r.enabled && (areaMapping === 'both' || r.activeMotion)) {
+                    const sx = sensor.width / rCan.width, sy = sensor.height / rCan.height;
+                    const crop = document.createElement('canvas');
+                    crop.width = Math.max(1, Math.round(r.w * sx));
+                    crop.height = Math.max(1, Math.round(r.h * sy));
+                    crop.getContext('2d').drawImage(sensor, r.x*sx, r.y*sy, crop.width, crop.height, 0,0, crop.width, crop.height);
+                    const regName = `${r.name}_${dateString}`;
+                    scaleCanvasToSaveRes(crop).toBlob(b => storeCapture(b, regName, r.name), format);
+                    if (saveMotionExtra) {
+                        const relRects = r.motionBox ? [{
+                            x: Math.max(0, Math.min(1, (r.motionBox.x - (r.x / rCan.width)) / Math.max(0.0001, r.w / rCan.width))),
+                            y: Math.max(0, Math.min(1, (r.motionBox.y - (r.y / rCan.height)) / Math.max(0.0001, r.h / rCan.height))),
+                            w: Math.max(0.01, Math.min(1, r.motionBox.w / Math.max(0.0001, r.w / rCan.width))),
+                            h: Math.max(0.01, Math.min(1, r.motionBox.h / Math.max(0.0001, r.h / rCan.height)))
+                        }] : [];
+                        saveMotionExtras(crop, regName, r.name, relRects, format);
+                    }
+                }
+            });
+        }
+        document.getElementById('stat-time').innerText = new Date().toLocaleTimeString();
+    }
+
+    function storeCapture(blob, filename, label) {
+        if (!blob) return;
+        const url = URL.createObjectURL(blob);
+        state.buffer.push({ name: filename, blob, url, id: String(Date.now() + Math.random()) });
+        const recent = document.getElementById('recent-list');
+        recent.insertAdjacentHTML('afterbegin', `<div style="display:flex; gap:10px; background:#000; padding:5px; border:1px solid #111; margin-bottom:5px;"><img src="${url}" style="height:30px;"><div style="font-size:8px;"><b>${label}</b><br>${filename.substring(0,22)}</div></div>`);
+        if(recent.children.length > 10) recent.lastElementChild.remove();
+        renderGallery();
+    }
+
+    function renderGallery() {
+        const gallery = document.getElementById('master-gallery');
+        gallery.innerHTML = state.buffer.map(entry => {
+            const safeId = String(entry.id);
+            const escapedName = entry.name.replace(/'/g, "\\'");
+            return `
+            <div class="gallery-item ${state.selectedImgs.has(safeId) ? 'selected' : ''}" 
+                 onclick="toggleGallerySelect('${safeId}')"
+                 ondblclick="event.stopPropagation(); openLightbox('${entry.url}', '${escapedName}')">
+                <img src="${entry.url}">
+                <label style="font-size:9px; color:#444; display:block; margin-top:5px;">${entry.name}</label>
+            </div>
+        `}).join('');
+        updateBufferStats();
+    }
+
+    function formatCapacityMB(bytes) {
+        const mb = bytes / (1024 * 1024);
+        if (mb >= 1024) return `${(mb / 1024).toFixed(1)}GB`;
+        return `${mb >= 100 ? Math.round(mb) : mb.toFixed(1)}MB`;
+    }
+
+    async function refreshStorageQuota() {
+        if (navigator.storage && navigator.storage.estimate) {
+            try {
+                const est = await navigator.storage.estimate();
+                if (est && typeof est.quota === 'number' && est.quota > 0) {
+                    const avail = Math.max(0, est.quota - (est.usage || 0));
+                    state.storageQuotaBytes = avail > 0 ? avail : est.quota;
+                    updateBufferStats();
+                }
+            } catch (e) {}
+        }
+    }
+
+    function updateBufferStats() {
+        const totalBytes = state.buffer.reduce((sum, item) => sum + ((item.blob && item.blob.size) || 0), 0);
+        const usedMB = totalBytes / (1024 * 1024);
+        const quotaBytes = state.storageQuotaBytes;
+        const readoutEl = document.getElementById('storage-readout');
+        if (readoutEl) {
+            if (quotaBytes && quotaBytes > 0) {
+                const remainingBytes = Math.max(0, quotaBytes - totalBytes);
+                const avgBytes = state.buffer.length > 0 ? totalBytes / state.buffer.length : 0;
+                const approxMore = avgBytes > 0 ? Math.floor(remainingBytes / avgBytes) : 0;
+                const capText = formatCapacityMB(quotaBytes);
+                readoutEl.innerText = avgBytes > 0
+                    ? `${usedMB.toFixed(1)}MB/${capText} used, ${state.buffer.length} images captured, approx ${approxMore} more`
+                    : `${usedMB.toFixed(1)}MB/${capText} used, 0 images captured`;
+            } else {
+                readoutEl.innerText = `${usedMB.toFixed(1)}MB used, ${state.buffer.length} images captured`;
+            }
+        }
+        document.getElementById('stat-total').innerText = state.buffer.length;
+        document.getElementById('gallery-count').innerText = `${state.buffer.length} ITEMS`;
+        const selCount = state.selectedImgs.size;
+        document.getElementById('btn-save-sel').disabled = (selCount === 0);
+        document.getElementById('btn-delete-sel').disabled = (selCount === 0);
+        document.getElementById('btn-save-sel').innerText = `Save (${selCount})`;
+        document.getElementById('btn-delete-sel').innerText = `Delete (${selCount})`;
+    }
+
+    function toggleGallerySelect(id) {
+        const key = String(id);
+        if(state.selectedImgs.has(key)) state.selectedImgs.delete(key);
+        else state.selectedImgs.add(key);
+        renderGallery();
+    }
+
+    document.getElementById('btn-delete-sel').onclick = () => {
+        if(!confirm("Delete selected?")) return;
+        state.buffer = state.buffer.filter(img => {
+            if (state.selectedImgs.has(String(img.id))) {
+                if (img.url) URL.revokeObjectURL(img.url);
+                return false;
+            }
+            return true;
+        });
+        state.selectedImgs.clear();
+        renderGallery();
+        refreshStorageQuota();
+    };
+
+    async function runExportPipeline(selectionOnly = false) {
+        const zip = new JSZip();
+        const targets = selectionOnly ? state.buffer.filter(img => state.selectedImgs.has(String(img.id))) : state.buffer;
+        if(targets.length === 0) return;
+        targets.forEach(img => zip.file(`${img.name}.${document.getElementById('out-format').value.split('/')[1]}`, img.blob));
+        const content = await zip.generateAsync({type:"blob"});
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(content);
+        a.download = `EXPORT_${getFormattedTimestamp()}.zip`;
+        a.click();
+    }
+
+    document.getElementById('btn-zip-all').onclick = () => runExportPipeline(false);
+    document.getElementById('btn-save-sel').onclick = () => runExportPipeline(true);
+
+    function clearAllCaptures() {
+        if(!confirm("Purge buffer?")) return;
+        state.buffer.forEach(img => { if (img.url) URL.revokeObjectURL(img.url); });
+        state.buffer = []; state.selectedImgs.clear();
+        renderGallery();
+        document.getElementById('recent-list').innerHTML = '';
+        refreshStorageQuota();
+    }
+
+    // --- RENDER ENGINE ---
+    function getVideoViewportRect(canvas) {
+        const cw = canvas.width, ch = canvas.height;
+        const vw = video.videoWidth || cw, vh = video.videoHeight || ch;
+        if (!vw || !vh) return { x: 0, y: 0, w: cw, h: ch };
+        const scale = Math.min(cw / vw, ch / vh);
+        const w = vw * scale, h = vh * scale;
+        return { x: (cw - w) / 2, y: (ch - h) / 2, w, h };
+    }
+
+    function renderLoop() {
+        const stages = ['cap-stage', 'reg-stage', 'cfg-stage'];
+        stages.forEach(id => {
+            const el = document.getElementById(id);
+            if(el) {
+                if(state.globalMotionActive && (state.activeTab === 'config-tab' || state.activeTab === 'capture-tab')) {
+                    el.classList.add('motion-alert');
+                } else {
+                    el.classList.remove('motion-alert');
+                }
+            }
+        });
+
+        let can = null;
+        if (state.activeTab === 'capture-tab') can = cCan;
+        if (state.activeTab === 'regions-tab') can = rCan;
+        if (state.activeTab === 'config-tab') can = cfgCan;
+
+        if (can && video.clientWidth > 0) {
+            can.width = video.clientWidth; 
+            can.height = video.clientHeight;
+            const ctx = can.getContext('2d');
+            ctx.clearRect(0,0, can.width, can.height);
+
+            // Config preview: draw motion area rect when Save Motion Image is checked
+            if (state.activeTab === 'config-tab' && document.getElementById('save-motion-image').checked && state.globalMotionActive) {
+                const vp = getVideoViewportRect(can);
+                const rects = state.lastMotionRects.length > 0 ? state.lastMotionRects : [{ x: 0, y: 0, w: 1, h: 1 }];
+                const union = getUnionRect(rects, vp.w, vp.h);
+                ctx.save();
+                ctx.strokeStyle = '#ff0000';
+                ctx.lineWidth = 3;
+                ctx.fillStyle = 'rgba(255, 0, 0, 0.14)';
+                ctx.fillRect(vp.x + union.x, vp.y + union.y, union.w, union.h);
+                ctx.strokeRect(vp.x + union.x, vp.y + union.y, union.w, union.h);
+                ctx.restore();
+            }
+
+            // Regions invisible in Config tab
+            if (state.activeTab !== 'config-tab') {
+                state.regions.forEach(r => {
+                    const isSel = (state.selectedRegion === r);
+                    ctx.strokeStyle = !r.enabled ? "#555" : (r.activeMotion ? "#ff0000" : (isSel ? "#fff" : r.color));
+                    ctx.lineWidth = (r.activeMotion || isSel) ? 4 : 2;
+                    ctx.setLineDash(!r.enabled ? [4,4] : []);
+                    ctx.strokeRect(r.x, r.y, r.w, r.h);
+                    
+                    ctx.fillStyle = r.color + "33"; ctx.fillRect(r.x, r.y, r.w, r.h);
+                    ctx.fillStyle = "#fff"; ctx.font = "bold 13px Consolas";
+                    ctx.setLineDash([]);
+                    ctx.fillText(r.name, r.x + 8, r.y + 20);
+
+                    if(isSel && state.activeTab === 'regions-tab') {
+                        ctx.fillStyle = "#fff";
+                        [[r.x,r.y],[r.x+r.w,r.y],[r.x,r.y+r.h],[r.x+r.w,r.y+r.h]].forEach(([hx,hy]) => {
+                            ctx.beginPath(); ctx.arc(hx, hy, 6, 0, Math.PI*2); ctx.fill();
+                        });
+                    }
+                });
+            }
+
+            if(state.tempRegion && state.activeTab === 'regions-tab') { 
+                ctx.strokeStyle="#fff"; ctx.setLineDash([5, 5]); ctx.strokeRect(state.tempRegion.x, state.tempRegion.y, state.tempRegion.w, state.tempRegion.h); 
+            }
+        }
+        requestAnimationFrame(renderLoop);
+    }
+
+    document.getElementById('btn-unlock').onclick = async () => {
+        try {
+            const temp = await navigator.mediaDevices.getUserMedia({ video: true });
+            temp.getTracks().forEach(t => t.stop());
+            const devices = await navigator.mediaDevices.enumerateDevices();
+            document.getElementById('cam-select').innerHTML = devices.filter(d => d.kind === 'videoinput').map(c => `<option value="${c.deviceId}">${c.label || 'Camera'}</option>`).join('');
+            unlockAudioContext();
+            initCamera();
+        } catch(e) { log("Permission Denied"); }
+    };
+
+    async function initCamera() {
+        if(state.stream) state.stream.getTracks().forEach(t => t.stop());
+        const res = JSON.parse(document.getElementById('res-profile').value);
+        try {
+            state.stream = await navigator.mediaDevices.getUserMedia({ video: { deviceId: document.getElementById('cam-select').value, width: res.w, height: res.h } });
+            video.srcObject = state.stream;
+            video.onloadedmetadata = () => { 
+                resize(); 
+                if(!state.visionInterval) state.visionInterval = setInterval(processVision, 150);
+                requestAnimationFrame(renderLoop);
+            };
+        } catch(e) { log("Stream Failed"); }
+    }
+
+    function resize() { 
+        [rCan, cCan, cfgCan].forEach(c => { if(video.clientWidth > 0) { c.width = video.clientWidth; c.height = video.clientHeight; } }); 
+    }
+    function clearRegions() { if(confirm("Clear Regions?")) { state.regions = []; syncRegionList(); saveGlobalState(); } }
+
+    window.onresize = resize;
+    loadGlobalState();
+    syncCaptureUI();
+    refreshStorageQuota();
+    updateBufferStats();
+</script>
+</body>
+</html>
