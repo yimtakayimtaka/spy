@@ -216,7 +216,7 @@
                 </label>
             </div>
             <div style="display:grid; grid-template-columns: 1fr 1fr; gap:20px;">
-                <div class="form-group"><label class="stat-label">Input Source</label><button class="btn btn-primary" id="btn-unlock" style="width:100%; margin-top:8px;">Unlock Hardware</button><select id="cam-select" style="margin-top:8px;"></select></div>
+                <div class="form-group"><label class="stat-label">Input Source</label><div style="display:flex; gap:8px; margin-top:8px;"><button class="btn btn-primary" id="btn-unlock" style="flex:1;">Unlock Hardware</button><button class="btn btn-danger" id="btn-disconnect" onclick="disconnectCamera()" style="flex:1;" disabled>Disconnect Camera</button></div><select id="cam-select" onchange="onCameraChange()" style="margin-top:8px;"></select></div>
                 <div class="form-group"><label class="stat-label">Capture Mode</label><select id="trigger-mode" onchange="syncCaptureUI(); saveGlobalState();"><option value="manual">Manual Trigger</option><option value="auto">Auto-Interval</option><option value="motion">Motion Detect</option></select></div>
                 <div class="form-group"><label class="stat-label">Frequency (ms)</label><input type="number" id="capture-interval" value="3000" onchange="saveGlobalState();"></div>
                 <div class="form-group"><label class="stat-label">Save Mapping</label><select id="cap-area-type" onchange="saveGlobalState();"><option value="full">Viewport Only</option><option value="regions">Regions Only</option><option value="both">Synchronized Both</option></select></div>
@@ -986,32 +986,117 @@
                 ctx.strokeStyle="#fff"; ctx.setLineDash([5, 5]); ctx.strokeRect(state.tempRegion.x, state.tempRegion.y, state.tempRegion.w, state.tempRegion.h); 
             }
         }
-        requestAnimationFrame(renderLoop);
+        if (state.stream) {
+            requestAnimationFrame(renderLoop);
+        } else {
+            state.renderLoopRunning = false;
+        }
+    }
+
+    function ensureVideoAttachedToActiveStage() {
+        const activeContainer = document.getElementById(state.activeTab);
+        const stage = activeContainer ? activeContainer.querySelector('.stage-container') : null;
+        if (stage && video.parentElement !== stage) {
+            stage.prepend(video);
+        }
+    }
+
+    function updateCameraButtons() {
+        const discBtn = document.getElementById('btn-disconnect');
+        if (discBtn) discBtn.disabled = !state.stream;
+    }
+
+    function disconnectCamera() {
+        if (state.isCapturing) {
+            state.isCapturing = false;
+            syncCaptureUI();
+        }
+        if (state.visionInterval) {
+            clearInterval(state.visionInterval);
+            state.visionInterval = null;
+        }
+        if (state.stream) {
+            state.stream.getTracks().forEach(t => t.stop());
+            state.stream = null;
+        }
+        video.pause();
+        video.srcObject = null;
+        state.prevFrame = null;
+        state.globalMotionActive = false;
+        state.lastMotionRects = [];
+        state.regions.forEach(r => { r.activeMotion = false; r.motionBox = null; });
+        ['cap-stage', 'reg-stage', 'cfg-stage'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.classList.remove('motion-alert');
+        });
+        [rCan, cCan, cfgCan].forEach(c => {
+            if (c) c.getContext('2d').clearRect(0, 0, c.width, c.height);
+        });
+        updateCameraButtons();
+        log("Camera Disconnected - Feed Stopped");
+    }
+
+    function onCameraChange() {
+        const camSelect = document.getElementById('cam-select');
+        if (!camSelect || !camSelect.value) return;
+        initCamera();
     }
 
     document.getElementById('btn-unlock').onclick = async () => {
         try {
+            const prevSelectedId = document.getElementById('cam-select').value;
             const temp = await navigator.mediaDevices.getUserMedia({ video: true });
             temp.getTracks().forEach(t => t.stop());
             const devices = await navigator.mediaDevices.enumerateDevices();
-            document.getElementById('cam-select').innerHTML = devices.filter(d => d.kind === 'videoinput').map(c => `<option value="${c.deviceId}">${c.label || 'Camera'}</option>`).join('');
+            const videoDevices = devices.filter(d => d.kind === 'videoinput');
+            const camSelect = document.getElementById('cam-select');
+            camSelect.innerHTML = videoDevices.map((c, idx) => `<option value="${c.deviceId}">${c.label || 'Camera ' + (idx + 1)}</option>`).join('');
+            if (prevSelectedId && videoDevices.some(d => d.deviceId === prevSelectedId)) {
+                camSelect.value = prevSelectedId;
+            }
             unlockAudioContext();
-            initCamera();
+            await initCamera();
         } catch(e) { log("Permission Denied"); }
     };
 
     async function initCamera() {
-        if(state.stream) state.stream.getTracks().forEach(t => t.stop());
+        if (state.stream) {
+            state.stream.getTracks().forEach(t => t.stop());
+            state.stream = null;
+        }
+        video.srcObject = null;
+        state.prevFrame = null;
+        state.globalMotionActive = false;
+        state.lastMotionRects = [];
+
         const res = JSON.parse(document.getElementById('res-profile').value);
+        const selectedDeviceId = document.getElementById('cam-select').value;
+        const videoConstraints = selectedDeviceId
+            ? { deviceId: { exact: selectedDeviceId }, width: { ideal: res.w }, height: { ideal: res.h } }
+            : { width: { ideal: res.w }, height: { ideal: res.h } };
+
         try {
-            state.stream = await navigator.mediaDevices.getUserMedia({ video: { deviceId: document.getElementById('cam-select').value, width: res.w, height: res.h } });
+            state.stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints });
+            ensureVideoAttachedToActiveStage();
             video.srcObject = state.stream;
-            video.onloadedmetadata = () => { 
-                resize(); 
-                if(!state.visionInterval) state.visionInterval = setInterval(processVision, 150);
-                requestAnimationFrame(renderLoop);
+            await video.play().catch(() => {});
+            updateCameraButtons();
+            const startProcessing = () => {
+                resize();
+                if (!state.visionInterval) state.visionInterval = setInterval(processVision, 150);
+                if (!state.renderLoopRunning) {
+                    state.renderLoopRunning = true;
+                    requestAnimationFrame(renderLoop);
+                }
             };
-        } catch(e) { log("Stream Failed"); }
+            if (video.readyState >= 1) startProcessing();
+            else video.onloadedmetadata = startProcessing;
+            const activeTrack = state.stream.getVideoTracks()[0];
+            log("Camera Active: " + ((activeTrack && activeTrack.label) || "Input Stream"));
+        } catch(e) {
+            updateCameraButtons();
+            log("Stream Failed");
+        }
     }
 
     function resize() { 
