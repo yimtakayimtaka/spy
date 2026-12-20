@@ -440,6 +440,7 @@
             const id = t.getAttribute('data-tab');
             document.getElementById(id).classList.add('active');
             state.activeTab = id;
+            applyTorchState();
             
             const stage = document.getElementById(id).querySelector('.stage-container');
             if(stage && id !== 'captures-tab') {
@@ -612,9 +613,10 @@
 
     function applyTorchState() {
         const alwaysOn = document.getElementById('torch-always-on')?.checked;
-        if (state.isCapturing && alwaysOn) {
+        const shouldBeOn = Boolean(alwaysOn && (state.isCapturing || state.activeTab === 'config-tab'));
+        if (shouldBeOn) {
             setTorch(true);
-        } else if (!alwaysOn && !state.torchFlashTimer) {
+        } else if (!state.torchFlashTimer) {
             setTorch(false);
         }
     }
@@ -1268,6 +1270,7 @@
             else video.onloadedmetadata = startProcessing;
             const activeTrack = state.stream.getVideoTracks()[0];
             log("Camera Active: " + ((activeTrack && activeTrack.label) || "Input Stream"));
+            applyTorchState();
         } catch(e) {
             updateCameraButtons();
             log("Stream Failed");
