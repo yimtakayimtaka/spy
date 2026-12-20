@@ -208,8 +208,35 @@
                     <label class="stat-label">Speak Text</label>
                     <input type="text" id="global-speak-text" placeholder="Enter greeting..." oninput="saveGlobalState();">
                 </div>
-                <label class="stat-label" style="display:block; margin-top:10px;">Global Threshold</label>
-                <input type="range" id="global-sensitivity" value="70" min="1" max="100" onchange="saveGlobalState();" style="width:100%; accent-color:var(--accent);">
+                <div style="margin-top:10px;">
+                    <label class="stat-label">Motion Detection Type</label>
+                    <select id="motion-algo" onchange="saveGlobalState(); log('Detection Mode: ' + this.value);">
+                        <option value="red">Current (Red Channel Avg Diff)</option>
+                        <option value="luminance">Luminance (Rec. 709 Luma)</option>
+                        <option value="brightness">Brightness (RGB Avg)</option>
+                        <option value="maxPixel">Small Object (Changed Pixel Count)</option>
+                        <option value="rgbMax">High-Sensitivity (Max Channel Delta)</option>
+                    </select>
+                </div>
+                <label class="stat-label" style="display:flex; justify-content:space-between; align-items:center; margin-top:10px;">
+                    <span>Global Threshold</span>
+                    <span id="global-sensitivity-val" style="color:var(--accent); font-weight:700; font-size:13px;">70</span>
+                </label>
+                <div style="display:flex; align-items:center; gap:8px; margin-top:6px;">
+                    <button type="button" class="btn btn-primary" onclick="adjustGlobalSensitivity(-1)" style="padding:8px 14px; font-weight:700;">−1</button>
+                    <input type="range" id="global-sensitivity" value="70" min="1" max="100" oninput="updateGlobalSensitivityDisplay(this.value)" onchange="updateGlobalSensitivityDisplay(this.value); saveGlobalState();" style="flex:1; accent-color:var(--accent);">
+                    <button type="button" class="btn btn-primary" onclick="adjustGlobalSensitivity(1)" style="padding:8px 14px; font-weight:700;">+1</button>
+                </div>
+                <div style="margin-top:10px; display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+                    <label class="checkbox-row" for="torch-always-on">
+                        <input type="checkbox" id="torch-always-on" onchange="applyTorchState(); saveGlobalState();">
+                        <span class="stat-label" style="color:var(--text); cursor:pointer;">Torch Always On (Capture)</span>
+                    </label>
+                    <label class="checkbox-row" for="torch-on-motion">
+                        <input type="checkbox" id="torch-on-motion" onchange="saveGlobalState();">
+                        <span class="stat-label" style="color:var(--text); cursor:pointer;">Flash Torch on Motion</span>
+                    </label>
+                </div>
                 <label class="checkbox-row" for="save-motion-image">
                     <input type="checkbox" id="save-motion-image" onchange="saveGlobalState();">
                     <span class="stat-label" style="color:var(--text); cursor:pointer;">Save Motion Image</span>
@@ -276,7 +303,8 @@
         globalMotionActive: false,
         lastMotionRects: [], // normalized {x, y, w, h} in [0..1] across frame
         storageQuotaBytes: null,
-        lastSoundTime: 0, audioCache: {}, audioUnlocked: false
+        lastSoundTime: 0, audioCache: {}, audioUnlocked: false,
+        torchOn: false, torchFlashTimer: null, wakeLock: null
     };
 
     const video = document.getElementById('v');
@@ -358,6 +386,9 @@
             saveRes: document.getElementById('save-res').value,
             format: document.getElementById('out-format').value,
             globalSense: document.getElementById('global-sensitivity').value,
+            motionAlgo: document.getElementById('motion-algo').value,
+            torchAlwaysOn: document.getElementById('torch-always-on').checked,
+            torchOnMotion: document.getElementById('torch-on-motion').checked,
             globalAction: document.getElementById('global-action').value,
             globalSound: document.getElementById('global-sound').value,
             globalSpeak: document.getElementById('global-speak-text').value,
@@ -382,6 +413,10 @@
             if (data.saveRes !== undefined) document.getElementById('save-res').value = String(data.saveRes);
             document.getElementById('out-format').value = data.format;
             document.getElementById('global-sensitivity').value = data.globalSense || 70;
+            updateGlobalSensitivityDisplay(document.getElementById('global-sensitivity').value);
+            if (data.motionAlgo) document.getElementById('motion-algo').value = data.motionAlgo;
+            document.getElementById('torch-always-on').checked = Boolean(data.torchAlwaysOn);
+            document.getElementById('torch-on-motion').checked = Boolean(data.torchOnMotion);
             document.getElementById('global-action').value = data.globalAction || 'saveImg';
             document.getElementById('global-sound').value = data.globalSound || Object.keys(SOUNDS)[0];
             document.getElementById('global-speak-text').value = data.globalSpeak || "";
@@ -535,6 +570,140 @@
         `).join('');
     }
 
+    // --- GRANULAR SENSITIVITY, TORCH & WAKE LOCK ---
+    function updateGlobalSensitivityDisplay(val) {
+        const el = document.getElementById('global-sensitivity-val');
+        if (el) el.innerText = val;
+    }
+
+    function adjustGlobalSensitivity(delta) {
+        const slider = document.getElementById('global-sensitivity');
+        if (!slider) return;
+        const next = Math.max(1, Math.min(100, parseInt(slider.value || 70, 10) + delta));
+        slider.value = next;
+        updateGlobalSensitivityDisplay(next);
+        saveGlobalState();
+        log(`Global Sensitivity set to ${next}`);
+    }
+
+    async function setTorch(enabled) {
+        if (!state.stream) return;
+        const track = state.stream.getVideoTracks()[0];
+        if (!track || !track.getCapabilities) return;
+        const caps = track.getCapabilities();
+        if (!caps.torch) {
+            log("Torch not supported on this camera");
+            return;
+        }
+        try {
+            await track.applyConstraints({ advanced: [{ torch: Boolean(enabled) }] });
+            state.torchOn = Boolean(enabled);
+            syncCaptureUI();
+        } catch (e) {
+            log("Torch Error: " + e.message);
+        }
+    }
+
+    function toggleTorch() {
+        const next = !state.torchOn;
+        setTorch(next);
+        log("Torch manually turned " + (next ? "ON" : "OFF"));
+    }
+
+    function applyTorchState() {
+        const alwaysOn = document.getElementById('torch-always-on')?.checked;
+        if (state.isCapturing && alwaysOn) {
+            setTorch(true);
+        } else if (!alwaysOn && !state.torchFlashTimer) {
+            setTorch(false);
+        }
+    }
+
+    function flashTorchOnMotion(durationMs = 800) {
+        if (!document.getElementById('torch-on-motion')?.checked) return;
+        if (state.torchOn && document.getElementById('torch-always-on')?.checked) return;
+        clearTimeout(state.torchFlashTimer);
+        setTorch(true);
+        state.torchFlashTimer = setTimeout(() => {
+            state.torchFlashTimer = null;
+            if (!document.getElementById('torch-always-on')?.checked) setTorch(false);
+        }, durationMs);
+    }
+
+    async function requestWakeLock() {
+        if (!('wakeLock' in navigator)) return;
+        try {
+            state.wakeLock = await navigator.wakeLock.request('screen');
+            state.wakeLock.addEventListener('release', () => log('Wake Lock released'));
+            log('Wake Lock active (screen will stay on)');
+        } catch (e) {
+            log('Wake Lock failed: ' + e.message);
+        }
+    }
+
+    async function releaseWakeLock() {
+        if (state.wakeLock) {
+            await state.wakeLock.release().catch(() => {});
+            state.wakeLock = null;
+        }
+    }
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && state.isCapturing) {
+            requestWakeLock();
+        }
+    });
+
+    function getPixelDelta(cur, prev, i, algo) {
+        const dr = Math.abs(cur[i] - prev[i]);
+        const dg = Math.abs(cur[i + 1] - prev[i + 1]);
+        const db = Math.abs(cur[i + 2] - prev[i + 2]);
+        switch (algo) {
+            case 'luminance': {
+                const l1 = 0.2126 * cur[i] + 0.7152 * cur[i + 1] + 0.0722 * cur[i + 2];
+                const l2 = 0.2126 * prev[i] + 0.7152 * prev[i + 1] + 0.0722 * prev[i + 2];
+                return Math.abs(l1 - l2);
+            }
+            case 'brightness':
+                return (dr + dg + db) / 3;
+            case 'rgbMax':
+            case 'maxPixel':
+                return Math.max(dr, dg, db);
+            case 'red':
+            default:
+                return dr;
+        }
+    }
+
+    function detectMotion(cur, prev, x0, y0, x1, y1, sensitivity, algo) {
+        const threshold = 101 - sensitivity;
+        const startX = Math.max(0, Math.floor(x0));
+        const startY = Math.max(0, Math.floor(y0));
+        const endX = Math.min(160, Math.ceil(x1));
+        const endY = Math.min(120, Math.ceil(y1));
+
+        let diffSum = 0;
+        let changedPixels = 0;
+        let px = 0;
+        const pixelFloor = Math.max(6, threshold);
+
+        for (let y = startY; y < endY; y++) {
+            for (let x = startX; x < endX; x++) {
+                const i = (y * 160 + x) * 4;
+                const d = getPixelDelta(cur, prev, i, algo);
+                diffSum += d;
+                if (d > pixelFloor) changedPixels++;
+                px++;
+            }
+        }
+        if (px === 0) return false;
+        if (algo === 'maxPixel') {
+            const minHits = Math.max(4, Math.floor(px * 0.002));
+            return changedPixels >= minHits;
+        }
+        return (diffSum / px) > threshold;
+    }
+
     // --- CV & VISION ---
     function computeMotionBounds(currentData, prevData, x0, y0, x1, y1, pixelThreshold) {
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -572,6 +741,7 @@
         if (!state.stream) return;
         const mode = document.getElementById('trigger-mode').value;
         const globalSense = parseInt(document.getElementById('global-sensitivity').value);
+        const algo = (document.getElementById('motion-algo') && document.getElementById('motion-algo').value) || 'red';
 
         const cvCanvas = document.createElement('canvas'); 
         cvCanvas.width = 160; cvCanvas.height = 120;
@@ -586,14 +756,7 @@
             state.regions.forEach(r => {
                 if (!r.enabled) { r.activeMotion = false; r.motionBox = null; return; }
                 const rx=(r.x/rCan.width)*160, ry=(r.y/rCan.height)*120, rw=(r.w/rCan.width)*160, rh=(r.h/rCan.height)*120;
-                let diff = 0, px = 0;
-                for(let y=Math.max(0, Math.floor(ry)); y<Math.min(120, ry+rh); y++) {
-                    for(let x=Math.max(0, Math.floor(rx)); x<Math.min(160, rx+rw); x++) {
-                        const i = (y*160+x)*4;
-                        diff += Math.abs(currentData[i] - state.prevFrame[i]); px++;
-                    }
-                }
-                r.activeMotion = px > 0 && (diff/px) > (101 - r.sensitivity);
+                r.activeMotion = detectMotion(currentData, state.prevFrame, rx, ry, rx + rw, ry + rh, r.sensitivity, algo);
                 if (r.activeMotion) {
                     const box = computeMotionBounds(currentData, state.prevFrame, rx, ry, rx + rw, ry + rh, Math.max(12, 101 - r.sensitivity));
                     r.motionBox = box || {
@@ -607,16 +770,15 @@
                     r.motionBox = null;
                 }
                 
-                // AUDIO TRIGGER: Active if in region tab or capture loop
+                // AUDIO & TORCH TRIGGER: Active if in region tab or capture loop
                 if (r.activeMotion && (state.activeTab === 'regions-tab' || (state.isCapturing && mode === 'motion'))) {
                     if (r.action === 'playSound' || r.action === 'both') playAudio(r.sound, r.speakText);
+                    if (state.isCapturing && mode === 'motion') flashTorchOnMotion();
                 }
             });
 
             // Global Motion Logic
-            let gDiff = 0;
-            for(let i=0; i<currentData.length; i+=4) gDiff += Math.abs(currentData[i] - state.prevFrame[i]);
-            state.globalMotionActive = (gDiff / (160*120)) > (101 - globalSense);
+            state.globalMotionActive = detectMotion(currentData, state.prevFrame, 0, 0, 160, 120, globalSense, algo);
 
             if (state.globalMotionActive) {
                 const gBox = computeMotionBounds(currentData, state.prevFrame, 0, 0, 160, 120, Math.max(12, 101 - globalSense));
@@ -634,6 +796,7 @@
                 const gSnd = document.getElementById('global-sound').value;
                 const gTxt = document.getElementById('global-speak-text').value;
                 if (gAct === 'playSound' || gAct === 'both') playAudio(gSnd, gTxt);
+                if (state.isCapturing && mode === 'motion') flashTorchOnMotion();
             }
 
             if(state.isCapturing && mode === 'motion') {
@@ -724,18 +887,26 @@
     function syncCaptureUI() {
         const mode = document.getElementById('trigger-mode').value;
         const ctrl = document.getElementById('capture-controls-dynamic');
+        const torchBtn = `<button class="btn ${state.torchOn ? 'btn-danger' : 'btn-primary'}" onclick="toggleTorch()" style="width:100%; margin-top:8px;">${state.torchOn ? '🔦 TORCH: ON' : '🔦 TORCH: OFF'}</button>`;
         if(mode === 'manual') {
-            ctrl.innerHTML = `<button class="btn btn-success" onclick="doCapture()" style="width:100%">📸 TRIGGER CAPTURE</button>`;
+            ctrl.innerHTML = `<button class="btn btn-success" onclick="doCapture()" style="width:100%">📸 TRIGGER CAPTURE</button>${torchBtn}`;
             state.isCapturing = false;
         } else {
-            ctrl.innerHTML = `<button class="btn ${state.isCapturing?'btn-danger':'btn-primary'}" onclick="toggleCaptureLoop()" style="width:100%">${state.isCapturing?'STOP':'START'} PIPELINE</button>`;
+            ctrl.innerHTML = `<button class="btn ${state.isCapturing?'btn-danger':'btn-primary'}" onclick="toggleCaptureLoop()" style="width:100%">${state.isCapturing?'STOP':'START'} PIPELINE</button>${torchBtn}`;
         }
         document.getElementById('stat-m').innerText = state.isCapturing ? "ACTIVE" : "OFF";
     }
 
     function toggleCaptureLoop() { 
         state.isCapturing = !state.isCapturing; 
-        if(state.isCapturing) loop();
+        if(state.isCapturing) {
+            requestWakeLock();
+            applyTorchState();
+            loop();
+        } else {
+            releaseWakeLock();
+            applyTorchState();
+        }
         syncCaptureUI(); 
     }
 
@@ -1011,6 +1182,10 @@
             state.isCapturing = false;
             syncCaptureUI();
         }
+        releaseWakeLock();
+        clearTimeout(state.torchFlashTimer);
+        state.torchFlashTimer = null;
+        state.torchOn = false;
         if (state.visionInterval) {
             clearInterval(state.visionInterval);
             state.visionInterval = null;
