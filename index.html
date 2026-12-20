@@ -588,20 +588,36 @@
     }
 
     async function setTorch(enabled) {
-        if (!state.stream) return;
+        const wantOn = Boolean(enabled);
+        if (!state.stream) {
+            if (wantOn) log("Torch failed: Camera not started");
+            return;
+        }
         const track = state.stream.getVideoTracks()[0];
-        if (!track || !track.getCapabilities) return;
+        if (!track) return;
+        if (!track.getCapabilities) {
+            if (wantOn) log("Torch failed: Browser does not support getCapabilities()");
+            return;
+        }
         const caps = track.getCapabilities();
         if (!caps.torch) {
-            log("Torch not supported on this camera");
+            if (wantOn) log("Torch not supported on this camera/lens");
             return;
         }
         try {
-            await track.applyConstraints({ advanced: [{ torch: Boolean(enabled) }] });
-            state.torchOn = Boolean(enabled);
+            await track.applyConstraints({ advanced: [{ torch: wantOn }] });
+            state.torchOn = wantOn;
             syncCaptureUI();
+            log(`Torch ${wantOn ? 'ON' : 'OFF'}`);
         } catch (e) {
-            log("Torch Error: " + e.message);
+            try {
+                await track.applyConstraints({ torch: wantOn });
+                state.torchOn = wantOn;
+                syncCaptureUI();
+                log(`Torch ${wantOn ? 'ON' : 'OFF'}`);
+            } catch (e2) {
+                log("Torch Error: " + (e2.name || e.name) + " - " + (e2.message || e.message));
+            }
         }
     }
 
@@ -611,13 +627,13 @@
         log("Torch manually turned " + (next ? "ON" : "OFF"));
     }
 
-    function applyTorchState() {
+    async function applyTorchState() {
         const alwaysOn = document.getElementById('torch-always-on')?.checked;
         const shouldBeOn = Boolean(alwaysOn && (state.isCapturing || state.activeTab === 'config-tab'));
         if (shouldBeOn) {
-            setTorch(true);
-        } else if (!state.torchFlashTimer) {
-            setTorch(false);
+            await setTorch(true);
+        } else if (state.torchOn && !state.torchFlashTimer) {
+            await setTorch(false);
         }
     }
 
@@ -899,17 +915,17 @@
         document.getElementById('stat-m').innerText = state.isCapturing ? "ACTIVE" : "OFF";
     }
 
-    function toggleCaptureLoop() { 
+    async function toggleCaptureLoop() { 
         state.isCapturing = !state.isCapturing; 
+        syncCaptureUI();
         if(state.isCapturing) {
             requestWakeLock();
-            applyTorchState();
+            await applyTorchState();
             loop();
         } else {
             releaseWakeLock();
-            applyTorchState();
+            await applyTorchState();
         }
-        syncCaptureUI(); 
     }
 
     async function loop() {
